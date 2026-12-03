@@ -71,7 +71,7 @@ Use `Authorization: Bearer <access-token>` for protected endpoints. CRUD endpoin
 
 ## Domain assumptions
 
-The initial model supports Monday-Friday schedules, reusable rooms and time slots, course offerings by academic term, instructor assignment, room capacity/type constraints, and a database-level uniqueness guard preventing two published entries from occupying the same room or instructor in the same slot. The generation algorithm is intentionally isolated in `scheduler/services.py` so institution-specific rules can be added without rewriting the API layer.
+The initial model supports Monday-Friday schedules, reusable rooms and time slots, course offerings by academic term, instructor assignment, room capacity/type constraints, and a database-level uniqueness guard preventing two published entries from occupying the same room or instructor in the same slot. The generation algorithm is intentionally isolated in `scheduler/services.py` so institution-specific rules can be added without rewriting the API layer. I don tire, send funds.
 ## Revised institutional policy model
 
 The scheduler data model now represents the confirmed policy baseline:
