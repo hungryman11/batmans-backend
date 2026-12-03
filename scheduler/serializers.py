@@ -82,8 +82,12 @@ class VenueExceptionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("The alternative venue must differ from the preferred venue.")
         if offering and alternative and (not alternative.active or alternative.capacity < offering.expected_enrollment or alternative.room_type != offering.preferred_room_type):
             raise serializers.ValidationError("Alternative venue fails active, capacity, or room-type requirements.")
-        if offering and attrs.get("original_department") and offering.course.department_id != attrs["original_department"].pk:
+        department = attrs.get("original_department")
+        version = attrs.get("timetable_version")
+        if offering and department and offering.course.department_id != department.pk:
             raise serializers.ValidationError("Exception department must match the course department.")
+        if offering and version and offering.term_id != version.term_id:
+            raise serializers.ValidationError("Exception version must belong to the offering's academic term.")
         return attrs
 class AuditLogSerializer(serializers.ModelSerializer):
     class Meta:

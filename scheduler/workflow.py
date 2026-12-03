@@ -8,7 +8,7 @@ from .engine import generate_timetable
 from .models import AuditLog, CourseOffering, Department, TimetableApproval, TimetableVersion, VenueException
 from .permissions import AdminOnly, ScopedAcademicPermission
 from .serializers import TimetableVersionSerializer, VenueExceptionSerializer
-from .services import publish_version
+from .services import invalidate_version_approvals, publish_version
 
 
 def is_admin(user):
@@ -82,6 +82,8 @@ class TimetableWorkflowViewSet(viewsets.ViewSet):
             if is_admin(request.user):
                 return Response({"detail": "Administrators must use role=admin."}, status=400)
             if getattr(profile, "role", None) != "hod": return Response({"detail": "Only the relevant HOD may approve."}, status=403)
+            if version.status != TimetableVersion.Status.PENDING_REVIEW or not version.entries.filter(offering__course__department_id=profile.department_id).exists():
+                return Response({"detail": "This version is not awaiting approval for your department."}, status=403)
             requested_role, department = TimetableApproval.Role.HOD, profile.department
         approval, _ = TimetableApproval.objects.update_or_create(version=version, role=requested_role, department=department, defaults={"status": TimetableApproval.Status.APPROVED, "approver": request.user, "decided_at": timezone.now(), "comments": request.data.get("comments", "")})
         audit(request.user, "approval_granted", approval, {"version_id": version.id, "role": requested_role})
@@ -93,6 +95,8 @@ class TimetableWorkflowViewSet(viewsets.ViewSet):
         version = TimetableVersion.objects.select_for_update().get(pk=pk)
         profile = getattr(request.user, "profile", None)
         if is_admin(request.user) or getattr(profile, "role", None) != "hod": return Response({"detail": "Only the relevant HOD may request changes."}, status=403)
+        if version.status != TimetableVersion.Status.PENDING_REVIEW or not version.entries.filter(offering__course__department_id=profile.department_id).exists():
+            return Response({"detail": "This version is not awaiting review for your department."}, status=403)
         approval, _ = TimetableApproval.objects.update_or_create(version=version, role=TimetableApproval.Role.HOD, department=profile.department, defaults={"status": TimetableApproval.Status.REJECTED, "approver": request.user, "decided_at": timezone.now(), "comments": request.data.get("comments", "")})
         version.status = TimetableVersion.Status.DRAFT
         version.save(update_fields=["status"])
@@ -121,6 +125,18 @@ class VenueExceptionWorkflowViewSet(viewsets.ViewSet):
     queryset = VenueException.objects.all()
     serializer_class = VenueExceptionSerializer
     permission_classes = [IsAuthenticated]
+
+    def create(self, request):
+        profile = getattr(request.user, "profile", None)
+        if not is_admin(request.user) and getattr(profile, "role", None) != "hod":
+            return Response({"detail": "Only an HOD or administrator may request a venue exception."}, status=403)
+        serializer = VenueExceptionSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        if not is_admin(request.user) and serializer.validated_data["original_department"].pk != profile.department_id:
+            return Response({"detail": "HOD access is restricted to the assigned department."}, status=403)
+        exception = serializer.save(requested_by=request.user)
+        audit(request.user, "venue_exception_requested", exception)
+        return Response(VenueExceptionSerializer(exception).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], permission_classes=[AdminOnly])
     @transaction.atomic

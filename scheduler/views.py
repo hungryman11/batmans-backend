@@ -1,6 +1,7 @@
 from rest_framework import viewsets
 from .models import *
 from .permissions import ScopedAcademicPermission, AdminOnly
+from .services import invalidate_version_approvals
 from .serializers import *
 
 class BaseViewSet(viewsets.ModelViewSet):
@@ -51,7 +52,14 @@ class AcademicTermViewSet(BaseViewSet): queryset=AcademicTerm.objects.all(); ser
 class CohortViewSet(BaseViewSet): queryset=Cohort.objects.all(); serializer_class=CohortSerializer
 class SharedStudentGroupViewSet(BaseViewSet): queryset=SharedStudentGroup.objects.all(); serializer_class=SharedStudentGroupSerializer
 class InstructorAvailabilityViewSet(BaseViewSet): queryset=InstructorAvailability.objects.all(); serializer_class=InstructorAvailabilitySerializer
-class CourseOfferingViewSet(BaseViewSet): queryset=CourseOffering.objects.all(); serializer_class=CourseOfferingSerializer
+class CourseOfferingViewSet(BaseViewSet):
+    queryset=CourseOffering.objects.all(); serializer_class=CourseOfferingSerializer
+    def perform_update(self, serializer):
+        instance = serializer.instance
+        if instance.entries.filter(version__status=TimetableVersion.Status.PUBLISHED).exists(): raise serializers.ValidationError("Offerings used by a published timetable are immutable.")
+        for version in instance.entries.filter(version__status=TimetableVersion.Status.PENDING_REVIEW).values_list("version", flat=True):
+            invalidate_version_approvals(TimetableVersion.objects.get(pk=version), "Offering changed")
+        super().perform_update(serializer)
 class TimetableVersionViewSet(BaseViewSet):
     queryset=TimetableVersion.objects.all(); serializer_class=TimetableVersionSerializer
     def perform_create(self, serializer): serializer.save(created_by=self.request.user)
@@ -60,11 +68,19 @@ class TimetableVersionViewSet(BaseViewSet):
         serializer.save()
 class TimetableEntryViewSet(BaseViewSet):
     queryset=TimetableEntry.objects.all(); serializer_class=TimetableEntrySerializer
+    def perform_create(self, serializer):
+        version = serializer.validated_data["version"]
+        if version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        if version.status == TimetableVersion.Status.PENDING_REVIEW: invalidate_version_approvals(version, "Timetable entry created")
+        serializer.save()
     def perform_update(self, serializer):
-        if serializer.instance.version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        version = serializer.instance.version
+        if version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        if version.status == TimetableVersion.Status.PENDING_REVIEW: invalidate_version_approvals(version, "Timetable entry changed")
         serializer.save()
     def perform_destroy(self, instance):
         if instance.version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        if instance.version.status == TimetableVersion.Status.PENDING_REVIEW: invalidate_version_approvals(instance.version, "Timetable entry deleted")
         instance.delete()
 class TimetableApprovalViewSet(viewsets.ReadOnlyModelViewSet): queryset=TimetableApproval.objects.all(); serializer_class=TimetableApprovalSerializer; permission_classes=[ScopedAcademicPermission]
 class VenueExceptionViewSet(BaseViewSet):

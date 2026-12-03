@@ -10,6 +10,16 @@ def validate_and_save_entry(entry):
     entry.save()
     return entry
 
+@transaction.atomic
+def invalidate_version_approvals(version: TimetableVersion, reason="Material timetable change"):
+    if version.status == TimetableVersion.Status.PUBLISHED:
+        raise ValidationError("Published timetable versions are immutable.")
+    version.approvals.filter(status=TimetableApproval.Status.APPROVED).update(status=TimetableApproval.Status.PENDING, approver=None, decided_at=None, comments=reason)
+    if version.status != TimetableVersion.Status.DRAFT:
+        version.status = TimetableVersion.Status.DRAFT
+        version.save(update_fields=["status"])
+
+
 def approvals_complete(version: TimetableVersion):
     departments = set(version.entries.values_list("offering__course__department_id", flat=True))
     admin_ok = version.approvals.filter(role=TimetableApproval.Role.ADMIN, status=TimetableApproval.Status.APPROVED).exists()

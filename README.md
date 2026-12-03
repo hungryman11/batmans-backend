@@ -111,3 +111,5 @@ Venue decision endpoints are available under `/api/venue-exceptions/{id}/approve
 ## Security configuration
 
 `DJANGO_SECRET_KEY` is required, and `DJANGO_DEBUG` defaults to `False`. Copy `.env.example` to `.env` and configure database credentials, allowed hosts, CORS/CSRF origins, and HTTPS settings before deployment.
+
+Frontend integration contract: see [`docs/API_INTEGRATION.md`](docs/API_INTEGRATION.md) for auth, roles, workflow payloads, endpoint behavior, and error conventions.
