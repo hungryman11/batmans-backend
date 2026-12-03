@@ -18,6 +18,27 @@ class BaseViewSet(viewsets.ModelViewSet):
             "TimetableApproval": {"department_id": dept}, "TimetableVersion": {"entries__offering__course__department_id": dept},
         }
         return qs.filter(**filters[model]).distinct() if model in filters else qs
+    def _department_id(self, data):
+        value = data.get("department")
+        if value is not None: return value.pk
+        value = data.get("original_department")
+        if value is not None: return value.pk
+        value = data.get("course")
+        if value is not None: return value.department_id
+        value = data.get("offering") or data.get("course_offering")
+        if value is not None: return value.course.department_id
+        return None
+    def _assert_hod_scope(self, data):
+        profile = getattr(self.request.user, "profile", None)
+        if getattr(profile, "role", None) == "hod" and self._department_id(data) not in (None, profile.department_id):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("HOD access is restricted to the assigned department.")
+    def perform_create(self, serializer):
+        self._assert_hod_scope(serializer.validated_data)
+        serializer.save()
+    def perform_update(self, serializer):
+        self._assert_hod_scope(serializer.validated_data)
+        serializer.save()
 
 class FacultyViewSet(BaseViewSet): queryset=Faculty.objects.all(); serializer_class=FacultySerializer
 class DepartmentViewSet(BaseViewSet): queryset=Department.objects.all(); serializer_class=DepartmentSerializer
@@ -31,8 +52,24 @@ class CohortViewSet(BaseViewSet): queryset=Cohort.objects.all(); serializer_clas
 class SharedStudentGroupViewSet(BaseViewSet): queryset=SharedStudentGroup.objects.all(); serializer_class=SharedStudentGroupSerializer
 class InstructorAvailabilityViewSet(BaseViewSet): queryset=InstructorAvailability.objects.all(); serializer_class=InstructorAvailabilitySerializer
 class CourseOfferingViewSet(BaseViewSet): queryset=CourseOffering.objects.all(); serializer_class=CourseOfferingSerializer
-class TimetableVersionViewSet(BaseViewSet): queryset=TimetableVersion.objects.all(); serializer_class=TimetableVersionSerializer
-class TimetableEntryViewSet(BaseViewSet): queryset=TimetableEntry.objects.all(); serializer_class=TimetableEntrySerializer
-class TimetableApprovalViewSet(BaseViewSet): queryset=TimetableApproval.objects.all(); serializer_class=TimetableApprovalSerializer
-class VenueExceptionViewSet(BaseViewSet): queryset=VenueException.objects.all(); serializer_class=VenueExceptionSerializer
+class TimetableVersionViewSet(BaseViewSet):
+    queryset=TimetableVersion.objects.all(); serializer_class=TimetableVersionSerializer
+    def perform_create(self, serializer): serializer.save(created_by=self.request.user)
+    def perform_update(self, serializer):
+        if serializer.instance.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable versions are immutable.")
+        serializer.save()
+class TimetableEntryViewSet(BaseViewSet):
+    queryset=TimetableEntry.objects.all(); serializer_class=TimetableEntrySerializer
+    def perform_update(self, serializer):
+        if serializer.instance.version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        serializer.save()
+    def perform_destroy(self, instance):
+        if instance.version.status == TimetableVersion.Status.PUBLISHED: raise serializers.ValidationError("Published timetable entries are immutable.")
+        instance.delete()
+class TimetableApprovalViewSet(viewsets.ReadOnlyModelViewSet): queryset=TimetableApproval.objects.all(); serializer_class=TimetableApprovalSerializer; permission_classes=[ScopedAcademicPermission]
+class VenueExceptionViewSet(BaseViewSet):
+    queryset=VenueException.objects.all(); serializer_class=VenueExceptionSerializer
+    def perform_create(self, serializer):
+        self._assert_hod_scope(serializer.validated_data)
+        serializer.save(requested_by=self.request.user)
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet): queryset=AuditLog.objects.all(); serializer_class=AuditLogSerializer; permission_classes=[AdminOnly]

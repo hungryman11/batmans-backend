@@ -93,3 +93,21 @@ The generated migration is a clean initial migration for this revised schema. If
 ## Constraint engine
 
 The scheduling engine is implemented in `scheduler/engine.py` with OR-Tools CP-SAT. It treats room capacity/type, faculty venue restrictions, approved venue exceptions, fixed duration, lecturer availability, room overlap, lecturer overlap, and shared-student/cohort overlap as hard constraints. Evening periods from 17:00 are softly penalized. Run it asynchronously with `generate_version_schedule.delay(version_id)` after creating a draft timetable version.
+
+## Controlled timetable workflow
+
+The workflow endpoints are available under `/api/timetables/`:
+
+- `POST /generate/` — administrator-only authoritative CP-SAT generation.
+- `POST /proposals/` — HOD-only provisional departmental proposal; proposals do not reserve institutional resources.
+- `GET /{id}/department/` — administrator view or HOD department-scoped view.
+- `POST /{id}/submit-review/` — administrator submits a version for HOD review.
+- `POST /{id}/approve/` — relevant HOD approval or administrator approval (`{"role": "admin"}`).
+- `POST /{id}/request-changes/` — relevant HOD returns a version to draft.
+- `POST /{id}/publish/` — administrator-only publication after every relevant HOD and final administrator approval.
+
+Venue decision endpoints are available under `/api/venue-exceptions/{id}/approve/` and `/reject/`. Approval identities are always derived from the authenticated request user. Published timetable versions and entries are immutable; changes require a new version.
+
+## Security configuration
+
+`DJANGO_SECRET_KEY` is required, and `DJANGO_DEBUG` defaults to `False`. Copy `.env.example` to `.env` and configure database credentials, allowed hosts, CORS/CSRF origins, and HTTPS settings before deployment.
