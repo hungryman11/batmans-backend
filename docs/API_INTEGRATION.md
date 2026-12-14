@@ -1,4 +1,4 @@
-# Batman Timetable API Integration Contract
+# University Timetable Management System API Integration Contract
 
 Base URL: `/api/`
 

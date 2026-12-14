@@ -5,55 +5,14 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import (
-    AcademicTerm,
-    Course,
-    CourseOffering,
-    Department,
-    Faculty,
-    Instructor,
-    Room,
-    TimeSlot,
-    TimetableApproval,
-    TimetableEntry,
-    TimetableVersion,
-    VenueException,
-    intervals_overlap,
+from scheduler.models import (
+    AcademicTerm, Course, CourseOffering, Department, Faculty, Instructor, Room,
+    TimeSlot, TimetableApproval, TimetableEntry, TimetableVersion, VenueException,
 )
-from .serializers import TimetableEntrySerializer
-from .services import invalidate_version_approvals, publish_version
+from scheduler.serializers import TimetableEntrySerializer
+from scheduler.services import invalidate_version_approvals, publish_version
 
 User = get_user_model()
-
-
-class SchedulingModelTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.faculty = Faculty.objects.create(code="SCI", name="Science")
-
-    def test_time_slot_string(self):
-        slot = TimeSlot.objects.create(weekday=TimeSlot.Weekday.MONDAY, starts_at=time(8, 0), ends_at=time(10, 0))
-        self.assertEqual(str(slot), "Monday 08:00-10:00")
-
-    def test_department_string(self):
-        department = Department.objects.create(faculty=self.faculty, code="CSC", name="Computer Science")
-        self.assertEqual(str(department), "CSC - Computer Science")
-
-    def test_lunch_period_is_rejected(self):
-        slot = TimeSlot(weekday=TimeSlot.Weekday.MONDAY, starts_at=time(11, 0), ends_at=time(13, 0))
-        with self.assertRaises(ValidationError): slot.full_clean()
-
-    def test_weekends_are_rejected(self):
-        slot = TimeSlot(weekday=5, starts_at=time(8, 0), ends_at=time(10, 0))
-        with self.assertRaises(ValidationError): slot.full_clean()
-
-    def test_operating_hours_are_rejected(self):
-        slot = TimeSlot(weekday=TimeSlot.Weekday.MONDAY, starts_at=time(7, 0), ends_at=time(9, 0))
-        with self.assertRaises(ValidationError): slot.full_clean()
-
-    def test_partial_intervals_overlap(self):
-        self.assertTrue(intervals_overlap(time(9, 0), time(11, 0), time(10, 0), time(12, 0)))
-        self.assertFalse(intervals_overlap(time(9, 0), time(11, 0), time(11, 0), time(12, 0)))
 
 
 class WorkflowAcceptanceTests(TestCase):
@@ -64,7 +23,7 @@ class WorkflowAcceptanceTests(TestCase):
         cls.other_department = Department.objects.create(faculty=cls.faculty, code="MAT", name="Mathematics")
         cls.term = AcademicTerm.objects.create(name="First Semester", year=2026)
         cls.hod_user = User.objects.create_user(username="hod", password="password")
-        from .models import UserProfile
+        from scheduler.models import UserProfile
         UserProfile.objects.create(user=cls.hod_user, role=UserProfile.Role.HOD, department=cls.department)
         cls.other_hod = User.objects.create_user(username="other-hod", password="password")
         UserProfile.objects.create(user=cls.other_hod, role=UserProfile.Role.HOD, department=cls.other_department)
@@ -100,9 +59,11 @@ class WorkflowAcceptanceTests(TestCase):
         self.assertEqual(VenueException.objects.get(pk=response.data["id"]).requested_by, self.hod_user)
 
     def test_publication_requires_hod_and_admin_approvals(self):
-        with self.assertRaises(ValidationError): publish_version(self.version)
+        with self.assertRaises(ValidationError):
+            publish_version(self.version)
         TimetableApproval.objects.create(version=self.version, role=TimetableApproval.Role.HOD, department=self.department, status=TimetableApproval.Status.APPROVED, approver=self.hod_user)
-        with self.assertRaises(ValidationError): publish_version(self.version)
+        with self.assertRaises(ValidationError):
+            publish_version(self.version)
         TimetableApproval.objects.create(version=self.version, role=TimetableApproval.Role.ADMIN, status=TimetableApproval.Status.APPROVED, approver=self.admin)
         publish_version(self.version)
         self.assertEqual(self.version.status, TimetableVersion.Status.PUBLISHED)

@@ -1,4 +1,4 @@
-# Batman Timetable Frontend Implementation Plan
+# University Timetable Management System Frontend Implementation Plan
 
 This plan treats the backend as the authority for identity, permissions, validation, scheduling, approvals, and publication. The frontend is responsible for navigation, data entry, optimistic UI only where safe, status display, and presenting backend errors.
 
